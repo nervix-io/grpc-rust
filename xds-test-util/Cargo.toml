@@ -1,0 +1,28 @@
+[package]
+name = "xds-test-util"
+edition = "2024"
+rust-version.workspace = true
+repository = "https://github.com/grpc/grpc-rust"
+description = """
+Test utilities for gRPC xDS implementations.
+"""
+keywords = ["grpc", "xds", "test"]
+license = "MIT"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+envoy-types = { workspace = true }
+prost = { workspace = true, default-features = true }
+tonic = { version = "0.14.6", features = ["server"] }
+tokio = { workspace = true, features = ["sync", "rt", "net"] }
+tokio-stream = { workspace = true, default-features = true, features = ["net"] }
+strum = { workspace = true, default-features = true, features = ["derive"] }
+tracing = { workspace = true, default-features = true }
+
+[features]
+# TLS crypto backend for `start_with_tls` — pick at most one.
+tls-ring = ["tonic/tls-ring"]
+tls-aws-lc = ["tonic/tls-aws-lc"]

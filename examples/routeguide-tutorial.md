@@ -39,12 +39,12 @@ To run the sample code and walk through the tutorial, the only prerequisite is R
 Clone or download Tonic's repository:
 
 ```shell
-$ git clone https://github.com/hyperium/tonic.git
+$ git clone https://github.com/grpc/grpc-rust.git
 ```
 
 Change your current directory to Tonic's repository root:
 ```shell
-$ cd tonic
+$ cd grpc-rust
 ```
 
 Run the server
@@ -159,7 +159,7 @@ message Point {
 }
 ```
 
-[routeguide-proto]: https://github.com/hyperium/tonic/blob/master/examples/proto/routeguide/route_guide.proto
+[routeguide-proto]: https://github.com/grpc/grpc-rust/blob/master/examples/proto/routeguide/route_guide.proto
 
 ## Generating client and server code
 
@@ -175,7 +175,7 @@ Edit `Cargo.toml` and add all the dependencies we'll need for this example:
 ```toml
 [dependencies]
 tonic = "*"
-prost = "0.13"
+prost = "0.14"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-stream = "0.1"
 
@@ -185,14 +185,14 @@ serde_json = "1.0"
 rand = "0.8"
 
 [build-dependencies]
-tonic-build = "*"
+tonic-prost-build = "*"
 ```
 
 Create a `build.rs` file at the root of your crate:
 
 ```rust
 fn main() {
-    tonic_build::compile_protos("proto/route_guide.proto")
+    tonic_prost_build::compile_protos("proto/route_guide.proto")
         .unwrap_or_else(|e| panic!("Failed to compile protos {:?}", e));
 }
 ```
@@ -226,7 +226,7 @@ There are two parts to making our `RouteGuide` service do its job:
 You can find our example `RouteGuide` server in
 [examples/src/routeguide/server.rs][routeguide-server].
 
-[routeguide-server]: https://github.com/hyperium/tonic/blob/master/examples/src/routeguide/server.rs
+[routeguide-server]: https://github.com/grpc/grpc-rust/blob/master/examples/src/routeguide/server.rs
 
 ### Implementing the RouteGuide server trait
 
@@ -335,34 +335,13 @@ the corresponding `data` module to load and deserialize it in
 **Note:** If you are following along, you'll need to change the data file's path  from
 `examples/data/route_guide_db.json` to `data/route_guide_db.json`.
 
-Next, we need to implement `Hash` and `Eq` for `Point`, so we can use point values as map keys:
-
-```rust
-use std::hash::{Hasher, Hash};
-```
-
-```rust
-impl Hash for Point {
-    fn hash<H>(&self, state: &mut H)
-    where
-        H: Hasher,
-    {
-        self.latitude.hash(state);
-        self.longitude.hash(state);
-    }
-}
-
-impl Eq for Point {}
-
-```
-
 Lastly, we need implement two helper functions: `in_range` and `calc_distance`. We'll use them
 when performing feature lookups. You can find them in
 [examples/src/routeguide/server.rs][in-range-fn].
 
-[route-guide-db]: https://github.com/hyperium/tonic/blob/master/examples/data/route_guide_db.json
-[data-module]: https://github.com/hyperium/tonic/blob/master/examples/src/routeguide/data.rs
-[in-range-fn]: https://github.com/hyperium/tonic/blob/master/examples/src/routeguide/server.rs#L174
+[route-guide-db]: https://github.com/grpc/grpc-rust/blob/master/examples/data/route_guide_db.json
+[data-module]: https://github.com/grpc/grpc-rust/blob/master/examples/src/routeguide/data.rs
+[in-range-fn]: https://github.com/grpc/grpc-rust/blob/master/examples/src/routeguide/server.rs#L174
 
 #### Request and Response types
 All our service methods receive a `tonic::Request<T>` and return a
@@ -560,7 +539,7 @@ methods.
 
 [Tower]: https://github.com/tower-rs
 [hyper]: https://github.com/hyperium/hyper
-[authentication-example]: https://github.com/hyperium/tonic/blob/master/examples/src/authentication/server.rs#L56
+[authentication-example]: https://github.com/grpc/grpc-rust/blob/master/examples/src/authentication/server.rs#L56
 
 <a name="client"></a>
 ## Creating the client
@@ -613,7 +592,7 @@ create a client in our main function, passing the server's full URL to `RouteGui
 Our client is now ready to make service calls. Note that `client` is mutable, this is because it
 needs to manage internal state.
 
-[routeguide-client]: https://github.com/hyperium/tonic/blob/master/examples/src/routeguide/client.rs
+[routeguide-client]: https://github.com/grpc/grpc-rust/blob/master/examples/src/routeguide/client.rs
 
 
 ### Calling service methods
@@ -790,7 +769,7 @@ $ cargo run --bin routeguide-client
 ## Appendix
 
 <a name="tonic-build"></a>
-### tonic_build configuration
+### tonic_prost_build configuration
 
 Tonic's default code generation configuration is convenient for self contained examples and small
 projects. However, there are some cases when we need a slightly different workflow. For example:
@@ -803,7 +782,7 @@ files in the default location.
 More generally, whenever we want to keep our `.proto` definitions in a central place and generate
 code for different crates or different languages, the default configuration is not enough.
 
-Luckily, `tonic_build` can be configured to fit whatever workflow we need. Here are just two
+Luckily, `tonic_prost_build` can be configured to fit whatever workflow we need. Here are just two
 possibilities:
 
 1)  We can keep our `.proto` definitions in a separate crate and generate our code on demand, as
@@ -813,7 +792,7 @@ opposed to at build time, placing the resulting modules wherever we need them.
 
 ```rust
 fn main() {
-    tonic_build::configure()
+    tonic_prost_build::configure()
         .build_client(false)
         .out_dir("another_crate/src/pb")
         .compile_protos(&["path/my_proto.proto"], &["path"])

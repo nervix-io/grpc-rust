@@ -1,0 +1,37 @@
+[package]
+name = "grpc-protobuf"
+version = "0.10.0"
+authors = ["gRPC authors"]
+license = "MIT"
+homepage = "https://grpc.io"
+repository = "https://github.com/grpc/grpc-rust"
+description = "Protobuf integration for the grpc crate"
+readme = "README.md"
+keywords = ["rpc", "grpc", "async", "protobuf", "proto"]
+categories = ["web-programming", "network-programming", "asynchronous"]
+rust-version = { workspace = true }
+edition = "2024"
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = [
+    "grpc::*",
+    "google_protobuf::*",
+]
+
+[features]
+
+[dependencies]
+bytes = { workspace = true, default-features = true }
+grpc = { workspace = true }
+protobuf = { workspace = true }
+protobuf-well-known-types = { workspace = true }
+trait-variant = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }
+
+[build-dependencies]
+grpc-protobuf-build = { workspace = true }
+protobuf-well-known-types = { workspace = true }
+
+[lints]

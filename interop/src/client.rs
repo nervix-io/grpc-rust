@@ -1,410 +1,310 @@
-use crate::{
-    pb::test_service_client::*, pb::unimplemented_service_client::*, pb::*, test_assert,
-    TestAssertion,
-};
-use tokio::sync::mpsc;
-use tokio_stream::StreamExt;
-use tonic::transport::Channel;
-use tonic::{metadata::MetadataValue, Code, Request, Response, Status};
+/*
+ *
+ * Copyright 2025 gRPC authors.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
 
-pub type TestClient = TestServiceClient<Channel>;
-pub type UnimplementedClient = UnimplementedServiceClient<Channel>;
+use std::str::FromStr;
 
-const LARGE_REQ_SIZE: usize = 271_828;
-const LARGE_RSP_SIZE: i32 = 314_159;
-const REQUEST_LENGTHS: &[i32] = &[27182, 8, 1828, 45904];
-const RESPONSE_LENGTHS: &[i32] = &[31415, 9, 2653, 58979];
-const TEST_STATUS_MESSAGE: &str = "test status message";
-const SPECIAL_TEST_STATUS_MESSAGE: &str =
-    "\t\ntest with whitespace\r\nand Unicode BMP ☺ and non-BMP 😈\t\n";
+use grpc::client::CallOptions;
+use grpc::client::InvokeOnce;
+use grpc::client::RequestHeaders;
+use grpc::client::interceptor::Intercept;
+use grpc::metadata::AsciiMetadataKey as GrpcMetadataKey;
+use grpc::metadata::AsciiMetadataValue as GrpcMetadataValue;
+use tonic::Request;
+use tonic::Status;
+use tonic::async_trait;
+use tonic::metadata::AsciiMetadataKey as TonicMetadataKey;
+use tonic::metadata::AsciiMetadataValue as TonicMetadataValue;
+use tonic::service::Interceptor;
 
-pub async fn empty_unary(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let result = client.empty_call(Request::new(Empty {})).await;
+use crate::TestAssertion;
 
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
+#[async_trait]
+pub trait InteropTest: Send {
+    async fn empty_unary(&mut self, assertions: &mut Vec<TestAssertion>);
 
-    if let Ok(response) = result {
-        let body = response.into_inner();
-        assertions.push(test_assert!(
-            "body must not be null",
-            body == Empty {},
-            format!("body={:?}", body)
-        ));
+    async fn large_unary(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn client_compressed_unary(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client request compression support",
+        });
+    }
+
+    async fn server_compressed_unary(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client response decompression support",
+        });
+    }
+
+    async fn client_streaming(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn client_compressed_streaming(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires per-message client streaming compression support",
+        });
+    }
+
+    async fn server_streaming(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn server_compressed_streaming(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client streaming response decompression support",
+        });
+    }
+
+    async fn ping_pong(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn empty_stream(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn status_code_and_message(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn special_status_message(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn unimplemented_method(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn custom_metadata(&mut self, assertions: &mut Vec<TestAssertion>);
+
+    async fn cancel_after_begin(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client call cancellation status inspection",
+        });
+    }
+
+    async fn cancel_after_first_response(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client call cancellation status inspection",
+        });
+    }
+
+    async fn timeout_on_sleeping_server(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires client deadline status propagation",
+        });
+    }
+
+    async fn compute_engine_creds(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires GCE OAuth2 call credentials support",
+        });
+    }
+
+    async fn jwt_token_creds(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires JWT call credentials support",
+        });
+    }
+
+    async fn oauth2_auth_token(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires OAuth2 token call credentials support",
+        });
+    }
+
+    async fn per_rpc_creds(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires per-RPC call credentials support",
+        });
+    }
+
+    async fn google_default_credentials(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires Google Default Credentials support",
+        });
+    }
+
+    async fn compute_engine_channel_credentials(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires Compute Engine ALTS channel credentials support",
+        });
+    }
+
+    async fn orca_per_rpc(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires ORCA per-RPC load reporting support",
+        });
+    }
+
+    async fn orca_oob(&mut self, assertions: &mut Vec<TestAssertion>) {
+        assertions.push(TestAssertion::NotImplemented {
+            reason: "requires ORCA out-of-band load reporting support",
+        });
     }
 }
 
-pub async fn large_unary(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    use std::mem;
-    let payload = crate::client_payload(LARGE_REQ_SIZE);
-    let req = SimpleRequest {
-        response_type: PayloadType::Compressable as i32,
-        response_size: LARGE_RSP_SIZE,
-        payload: Some(payload),
-        ..Default::default()
-    };
-
-    let result = client.unary_call(Request::new(req)).await;
-
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
-
-    if let Ok(response) = result {
-        let body = response.into_inner();
-        let payload_len = body.payload.as_ref().map(|p| p.body.len()).unwrap_or(0);
-
-        assertions.push(test_assert!(
-            "body must be 314159 bytes",
-            payload_len == LARGE_RSP_SIZE as usize,
-            format!("mem::size_of_val(&body)={:?}", mem::size_of_val(&body))
-        ));
-    }
+#[async_trait]
+pub trait InteropTestUnimplemented: Send {
+    async fn unimplemented_service(&mut self, assertions: &mut Vec<TestAssertion>);
 }
 
-// pub async fn cachable_unary(client: &mut Client, assertions: &mut Vec<TestAssertion>) {
-//     let payload = Payload {
-//         r#type: PayloadType::Compressable as i32,
-//         body: format!("{:?}", std::time::Instant::now()).into_bytes(),
-//     };
-//     let req = SimpleRequest {
-//         response_type: PayloadType::Compressable as i32,
-//         payload: Some(payload),
-//         ..Default::default()
-//     };
-
-//     client.
-// }
-
-pub async fn client_streaming(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let requests = REQUEST_LENGTHS.iter().map(|len| StreamingInputCallRequest {
-        payload: Some(crate::client_payload(*len as usize)),
-        ..Default::default()
-    });
-
-    let stream = tokio_stream::iter(requests);
-
-    let result = client.streaming_input_call(Request::new(stream)).await;
-
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
-
-    if let Ok(response) = result {
-        let body = response.into_inner();
-
-        assertions.push(test_assert!(
-            "aggregated payload size must be 74922 bytes",
-            body.aggregated_payload_size == 74922,
-            format!("aggregated_payload_size={:?}", body.aggregated_payload_size)
-        ));
-    }
-}
-
-pub async fn server_streaming(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let req = StreamingOutputCallRequest {
-        response_parameters: RESPONSE_LENGTHS
-            .iter()
-            .map(|len| ResponseParameters::with_size(*len))
-            .collect(),
-        ..Default::default()
-    };
-    let req = Request::new(req);
-
-    let result = client.streaming_output_call(req).await;
-
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
-
-    if let Ok(response) = result {
-        let responses = response
-            .into_inner()
-            .filter_map(|m| m.ok())
-            .collect::<Vec<_>>()
-            .await;
-        let actual_response_lengths = crate::response_lengths(&responses);
-        let asserts = vec![
-            test_assert!(
-                "there should be four responses",
-                responses.len() == 4,
-                format!("responses.len()={:?}", responses.len())
-            ),
-            test_assert!(
-                "the response payload sizes should match input",
-                RESPONSE_LENGTHS == actual_response_lengths.as_slice(),
-                format!("{:?}={:?}", RESPONSE_LENGTHS, actual_response_lengths)
-            ),
-        ];
-
-        assertions.extend(asserts);
-    }
-}
-
-pub async fn ping_pong(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let (tx, rx) = mpsc::unbounded_channel();
-    tx.send(make_ping_pong_request(0)).unwrap();
-
-    let result = client
-        .full_duplex_call(Request::new(
-            tokio_stream::wrappers::UnboundedReceiverStream::new(rx),
-        ))
-        .await;
-
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
-
-    if let Ok(mut response) = result.map(Response::into_inner) {
-        let mut responses = Vec::new();
-
-        loop {
-            match response.next().await {
-                Some(result) => {
-                    responses.push(result.unwrap());
-                    if responses.len() == REQUEST_LENGTHS.len() {
-                        drop(tx);
-                        break;
-                    } else {
-                        tx.send(make_ping_pong_request(responses.len())).unwrap();
-                    }
-                }
-                None => {
-                    assertions.push(TestAssertion::Failed {
-                        description:
-                            "server should keep the stream open until the client closes it",
-                        expression: "Stream terminated unexpectedly early",
-                        why: None,
-                    });
-                    break;
-                }
-            }
+// Parses `--additional_metadata` as gRPC's interop spec
+// (doc/interop-test-descriptions.md in grpc/grpc) defines it: `key:value`
+// pairs separated by `;`. Each key ends at its first `:`, so values may
+// contain colons but not semicolons. Keys are lowercased, as the C++, Go and
+// Java interop clients do. Binary (`-bin`) keys are rejected, as the spec
+// requires.
+fn parse_additional_metadata(raw: &str) -> Result<Vec<(String, String)>, String> {
+    let mut pairs = Vec::new();
+    for pair in raw.split(';').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once(':').ok_or_else(|| {
+            format!("invalid --additional_metadata entry (expected key:value): {pair}")
+        })?;
+        let key = key.to_ascii_lowercase();
+        if key.ends_with("-bin") {
+            return Err(format!(
+                "--additional_metadata does not allow binary (-bin) keys: {key}"
+            ));
         }
-
-        let actual_response_lengths = crate::response_lengths(&responses);
-        assertions.push(test_assert!(
-            "there should be four responses",
-            responses.len() == RESPONSE_LENGTHS.len(),
-            format!("{:?}={:?}", responses.len(), RESPONSE_LENGTHS.len())
-        ));
-        assertions.push(test_assert!(
-            "the response payload sizes should match input",
-            RESPONSE_LENGTHS == actual_response_lengths.as_slice(),
-            format!("{:?}={:?}", RESPONSE_LENGTHS, actual_response_lengths)
-        ));
+        pairs.push((key, value.to_string()));
     }
+    Ok(pairs)
 }
 
-pub async fn empty_stream(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let stream = tokio_stream::empty();
-    let result = client.full_duplex_call(Request::new(stream)).await;
-
-    assertions.push(test_assert!(
-        "call must be successful",
-        result.is_ok(),
-        format!("result={:?}", result)
-    ));
-
-    if let Ok(response) = result.map(Response::into_inner) {
-        let responses = response.collect::<Vec<_>>().await;
-
-        assertions.push(test_assert!(
-            "there should be no responses",
-            responses.is_empty(),
-            format!("responses.len()={:?}", responses.len())
-        ));
-    }
+/// Attaches `--additional_metadata` to every RPC made with tonic
+/// (`--codec=prost`).
+#[derive(Clone)]
+pub struct MetadataInterceptor {
+    metadata: Vec<(TonicMetadataKey, TonicMetadataValue)>,
 }
 
-pub async fn status_code_and_message(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    fn validate_response<T>(result: Result<T, Status>, assertions: &mut Vec<TestAssertion>)
-    where
-        T: std::fmt::Debug,
-    {
-        assertions.push(test_assert!(
-            "call must fail with unknown status code",
-            match &result {
-                Err(status) => status.code() == Code::Unknown,
-                _ => false,
-            },
-            format!("result={:?}", result)
-        ));
-
-        assertions.push(test_assert!(
-            "call must respsond with expected status message",
-            match &result {
-                Err(status) => status.message() == TEST_STATUS_MESSAGE,
-                _ => false,
-            },
-            format!("result={:?}", result)
-        ));
-    }
-
-    let simple_req = SimpleRequest {
-        response_status: Some(EchoStatus {
-            code: 2,
-            message: TEST_STATUS_MESSAGE.to_string(),
-        }),
-        ..Default::default()
-    };
-
-    let duplex_req = StreamingOutputCallRequest {
-        response_status: Some(EchoStatus {
-            code: 2,
-            message: TEST_STATUS_MESSAGE.to_string(),
-        }),
-        ..Default::default()
-    };
-
-    let result = client.unary_call(Request::new(simple_req)).await;
-    validate_response(result, assertions);
-
-    let stream = tokio_stream::once(duplex_req);
-    let result = match client.full_duplex_call(Request::new(stream)).await {
-        Ok(response) => {
-            let stream = response.into_inner();
-            let responses = stream.collect::<Vec<_>>().await;
-            Ok(responses)
+impl MetadataInterceptor {
+    /// Builds the interceptor from the `--additional_metadata` flag value.
+    /// Fails on entries that gRPC's interop spec doesn't allow.
+    pub fn new(additional_metadata: Option<&str>) -> Result<Self, String> {
+        let mut metadata = Vec::new();
+        for (key, value) in parse_additional_metadata(additional_metadata.unwrap_or_default())? {
+            let parsed_key = TonicMetadataKey::from_str(&key)
+                .map_err(|e| format!("invalid --additional_metadata key '{key}': {e}"))?;
+            let parsed_value = TonicMetadataValue::from_str(&value)
+                .map_err(|e| format!("invalid --additional_metadata value for '{key}': {e}"))?;
+            metadata.push((parsed_key, parsed_value));
         }
-        Err(e) => Err(e),
-    };
-
-    validate_response(result, assertions);
+        Ok(Self { metadata })
+    }
 }
 
-pub async fn special_status_message(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let req = SimpleRequest {
-        response_status: Some(EchoStatus {
-            code: 2,
-            message: SPECIAL_TEST_STATUS_MESSAGE.to_string(),
-        }),
-        ..Default::default()
-    };
-
-    let result = client.unary_call(Request::new(req)).await;
-
-    assertions.push(test_assert!(
-        "call must fail with unknown status code",
-        match &result {
-            Err(status) => status.code() == Code::Unknown,
-            _ => false,
-        },
-        format!("result={:?}", result)
-    ));
-
-    assertions.push(test_assert!(
-        "call must respsond with expected status message",
-        match &result {
-            Err(status) => status.message() == SPECIAL_TEST_STATUS_MESSAGE,
-            _ => false,
-        },
-        format!("result={:?}", result)
-    ));
+impl Interceptor for MetadataInterceptor {
+    fn call(&mut self, mut request: Request<()>) -> Result<Request<()>, Status> {
+        for (key, value) in &self.metadata {
+            request.metadata_mut().append(key.clone(), value.clone());
+        }
+        Ok(request)
+    }
 }
 
-pub async fn unimplemented_method(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let result = client.unimplemented_call(Request::new(Empty {})).await;
-    assertions.push(test_assert!(
-        "call must fail with unimplemented status code",
-        match &result {
-            Err(status) => status.code() == Code::Unimplemented,
-            _ => false,
-        },
-        format!("result={:?}", result)
-    ));
+/// Attaches `--additional_metadata` to every RPC made with the `grpc` crate
+/// (`--codec=protobuf`).
+#[derive(Clone)]
+pub struct GrpcMetadataInterceptor {
+    metadata: Vec<(GrpcMetadataKey, GrpcMetadataValue)>,
 }
 
-pub async fn unimplemented_service(
-    client: &mut UnimplementedClient,
-    assertions: &mut Vec<TestAssertion>,
-) {
-    let result = client.unimplemented_call(Request::new(Empty {})).await;
-    assertions.push(test_assert!(
-        "call must fail with unimplemented status code",
-        match &result {
-            Err(status) => status.code() == Code::Unimplemented,
-            _ => false,
-        },
-        format!("result={:?}", result)
-    ));
+impl GrpcMetadataInterceptor {
+    /// Builds the interceptor from the `--additional_metadata` flag value.
+    /// Fails on entries that gRPC's interop spec doesn't allow.
+    pub fn new(additional_metadata: Option<&str>) -> Result<Self, String> {
+        let mut metadata = Vec::new();
+        for (key, value) in parse_additional_metadata(additional_metadata.unwrap_or_default())? {
+            let parsed_key = GrpcMetadataKey::from_str(&key)
+                .map_err(|e| format!("invalid --additional_metadata key '{key}': {e}"))?;
+            let parsed_value = GrpcMetadataValue::from_str(&value)
+                .map_err(|e| format!("invalid --additional_metadata value for '{key}': {e}"))?;
+            metadata.push((parsed_key, parsed_value));
+        }
+        Ok(Self { metadata })
+    }
 }
 
-pub async fn custom_metadata(client: &mut TestClient, assertions: &mut Vec<TestAssertion>) {
-    let key1 = "x-grpc-test-echo-initial";
-    let value1: MetadataValue<_> = "test_initial_metadata_value".parse().unwrap();
-    let key2 = "x-grpc-test-echo-trailing-bin";
-    let value2 = MetadataValue::from_bytes(&[0xab, 0xab, 0xab]);
+impl<I: InvokeOnce> Intercept<I> for GrpcMetadataInterceptor {
+    type SendStream = I::SendStream;
+    type RecvStream = I::RecvStream;
 
-    let req = SimpleRequest {
-        response_type: PayloadType::Compressable as i32,
-        response_size: LARGE_RSP_SIZE,
-        payload: Some(crate::client_payload(LARGE_REQ_SIZE)),
-        ..Default::default()
-    };
-    let mut req_unary = Request::new(req);
-    req_unary.metadata_mut().insert(key1, value1.clone());
-    req_unary.metadata_mut().insert_bin(key2, value2.clone());
-
-    let stream = tokio_stream::once(make_ping_pong_request(0));
-    let mut req_stream = Request::new(stream);
-    req_stream.metadata_mut().insert(key1, value1.clone());
-    req_stream.metadata_mut().insert_bin(key2, value2.clone());
-
-    let response = client
-        .unary_call(req_unary)
-        .await
-        .expect("call should pass.");
-
-    assertions.push(test_assert!(
-        "metadata string must match in unary",
-        response.metadata().get(key1) == Some(&value1),
-        format!("result={:?}", response.metadata().get(key1))
-    ));
-    assertions.push(test_assert!(
-        "metadata bin must match in unary",
-        response.metadata().get_bin(key2) == Some(&value2),
-        format!("result={:?}", response.metadata().get_bin(key1))
-    ));
-
-    let response = client
-        .full_duplex_call(req_stream)
-        .await
-        .expect("call should pass.");
-
-    assertions.push(test_assert!(
-        "metadata string must match in unary",
-        response.metadata().get(key1) == Some(&value1),
-        format!("result={:?}", response.metadata().get(key1))
-    ));
-
-    let mut stream = response.into_inner();
-
-    let trailers = stream.trailers().await.unwrap().unwrap();
-
-    assertions.push(test_assert!(
-        "metadata bin must match in unary",
-        trailers.get_bin(key2) == Some(&value2),
-        format!("result={:?}", trailers.get_bin(key1))
-    ));
+    async fn intercept(
+        &self,
+        mut headers: RequestHeaders,
+        options: CallOptions,
+        next: I,
+    ) -> (Self::SendStream, Self::RecvStream) {
+        let request_metadata = headers.metadata_mut();
+        for (key, value) in &self.metadata {
+            request_metadata.append(key, value.clone());
+        }
+        next.invoke_once(headers, options).await
+    }
 }
 
-fn make_ping_pong_request(idx: usize) -> StreamingOutputCallRequest {
-    let req_len = REQUEST_LENGTHS[idx];
-    let resp_len = RESPONSE_LENGTHS[idx];
-    StreamingOutputCallRequest {
-        response_parameters: vec![ResponseParameters::with_size(resp_len)],
-        payload: Some(crate::client_payload(req_len as usize)),
-        ..Default::default()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Runs the tonic interceptor on an empty request and returns the value it
+    // attached under `key`.
+    fn attached(additional_metadata: &str, key: &str) -> Option<String> {
+        let mut interceptor = MetadataInterceptor::new(Some(additional_metadata)).unwrap();
+        let request = interceptor.call(Request::new(())).unwrap();
+        request
+            .metadata()
+            .get(key)
+            .map(|value| value.to_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn additional_metadata_follows_spec_examples() {
+        let flag = "abc-key:abc-value;foo-key:foo-value";
+        assert_eq!(attached(flag, "abc-key").as_deref(), Some("abc-value"));
+        assert_eq!(attached(flag, "foo-key").as_deref(), Some("foo-value"));
+        assert!(GrpcMetadataInterceptor::new(Some(flag)).is_ok());
+
+        // A key ends at its first colon, so values may contain colons.
+        let flag = "abc-key:abc:value;foo-key:foo:value";
+        assert_eq!(attached(flag, "abc-key").as_deref(), Some("abc:value"));
+        assert_eq!(attached(flag, "foo-key").as_deref(), Some("foo:value"));
+        assert!(GrpcMetadataInterceptor::new(Some(flag)).is_ok());
+    }
+
+    #[test]
+    fn additional_metadata_lowercases_keys() {
+        assert_eq!(
+            attached("X-User-IP:1.2.3.4", "x-user-ip").as_deref(),
+            Some("1.2.3.4")
+        );
+        assert!(GrpcMetadataInterceptor::new(Some("X-User-IP:1.2.3.4")).is_ok());
+    }
+
+    #[test]
+    fn additional_metadata_rejects_binary_keys_and_missing_values() {
+        for flag in ["trace-bin:AAAA", "no-separator"] {
+            assert!(MetadataInterceptor::new(Some(flag)).is_err(), "{flag}");
+            assert!(GrpcMetadataInterceptor::new(Some(flag)).is_err(), "{flag}");
+        }
+    }
+
+    #[test]
+    fn additional_metadata_absent_or_empty_attaches_nothing() {
+        for flag in [None, Some("")] {
+            let mut interceptor = MetadataInterceptor::new(flag).unwrap();
+            let request = interceptor.call(Request::new(())).unwrap();
+            assert!(request.metadata().is_empty());
+        }
     }
 }

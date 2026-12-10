@@ -1,0 +1,30 @@
+[package]
+name = "grpc-protobuf-build"
+version = "0.10.0"
+authors = ["gRPC authors"]
+license = "MIT"
+homepage = "https://grpc.io"
+repository = "https://github.com/grpc/grpc-rust"
+description = "Protobuf build integration for grpc"
+readme = "README.md"
+keywords = ["rpc", "grpc", "async", "protobuf", "proto"]
+categories = ["web-programming", "network-programming", "asynchronous"]
+rust-version = { workspace = true }
+edition = "2024"
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = ["protobuf_codegen::Dependency"]
+
+[dependencies]
+prettyplease = { workspace = true }
+protobuf-codegen = { workspace = true }
+syn = { workspace = true, features = ["full", "parsing"] }
+which = { workspace = true, default-features = true }
+protoc-gen-grpc-rust = { workspace = true, optional = true }
+
+[features]
+default = ["build-plugin"]
+# Alias for existing users
+build-plugin = ["protoc-gen-grpc-rust"]
+
+[lints]

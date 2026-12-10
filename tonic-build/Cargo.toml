@@ -1,31 +1,26 @@
 [package]
-authors = ["Lucio Franco <luciofranco14@gmail.com>"]
+authors = ["gRPC authors"]
 categories = ["network-programming", "asynchronous"]
 description = """
 Codegen module of `tonic` gRPC implementation.
 """
-edition = "2021"
-homepage = "https://github.com/hyperium/tonic"
+edition = "2024"
 keywords = ["rpc", "grpc", "async", "codegen", "protobuf"]
 license = "MIT"
 name = "tonic-build"
 readme = "README.md"
-repository = "https://github.com/hyperium/tonic"
-version = "0.13.1"
+repository = "https://github.com/grpc/grpc-rust"
+version = "0.14.10"
 rust-version = { workspace = true }
 
 [dependencies]
-prettyplease = { version = "0.2" }
-proc-macro2 = "1.0"
-prost-build = { version = "0.13", optional = true }
-prost-types = { version = "0.13", optional = true }
-quote = "1.0"
-syn = "2.0"
+prettyplease = { workspace = true }
+proc-macro2 = { workspace = true, default-features = true }
+quote = { workspace = true, default-features = true }
+syn = { workspace = true, default-features = true }
 
 [features]
-default = ["transport", "prost"]
-prost = ["prost-build", "dep:prost-types"]
-cleanup-markdown = ["prost-build?/cleanup-markdown"]
+default = ["transport"]
 transport = []
 
 [lints]
@@ -38,8 +33,4 @@ all-features = true
 allowed_external_types = [
   # major released
   "proc_macro2::*",
-
-  # not major released
-  "prost_build::*",
-  "prost_types::*",
 ]

@@ -1,12 +1,43 @@
+/*
+ *
+ * Copyright 2025 gRPC authors.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
+
 #![recursion_limit = "256"]
 
 pub mod client;
-pub mod server;
+pub mod client_prost;
+pub mod client_protobuf;
+pub mod server_prost;
+pub mod server_protobuf;
 
 pub mod pb {
-    #![allow(dead_code)]
-    #![allow(unused_imports)]
+    #![allow(dead_code, unused_imports, clippy::all)]
     include!(concat!(env!("OUT_DIR"), "/grpc.testing.rs"));
+}
+
+pub mod grpc_pb {
+    #![allow(dead_code, unused_imports, clippy::all)]
+    grpc::include_proto!("grpc/testing", "test");
 }
 
 use std::{default, fmt, iter};
@@ -40,13 +71,45 @@ impl pb::ResponseParameters {
 
 fn response_length(response: &pb::StreamingOutputCallResponse) -> i32 {
     match &response.payload {
-        Some(ref payload) => payload.body.len() as i32,
+        Some(payload) => payload.body.len() as i32,
         None => 0,
     }
 }
 
 fn response_lengths(responses: &[pb::StreamingOutputCallResponse]) -> Vec<i32> {
     responses.iter().map(&response_length).collect()
+}
+
+mod grpc_utils {
+    use super::grpc_pb;
+    use protobuf::proto;
+    use std::iter;
+
+    pub(crate) fn client_payload(size: usize) -> grpc_pb::Payload {
+        proto!(grpc_pb::Payload {
+            body: iter::repeat_n(0u8, size).collect::<Vec<_>>(),
+        })
+    }
+
+    impl grpc_pb::ResponseParameters {
+        pub(crate) fn with_size(size: i32) -> Self {
+            proto!(grpc_pb::ResponseParameters { size: size })
+        }
+    }
+
+    pub(crate) fn response_length(response: &grpc_pb::StreamingOutputCallResponse) -> i32 {
+        response.payload().body().len() as i32
+    }
+
+    pub(crate) fn response_lengths(responses: &[grpc_pb::StreamingOutputCallResponse]) -> Vec<i32> {
+        responses.iter().map(&response_length).collect()
+    }
+
+    pub(crate) fn server_payload(size: usize) -> grpc_pb::Payload {
+        proto!(grpc_pb::Payload {
+            body: iter::repeat_n(0u8, size).collect::<Vec<_>>(),
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -59,17 +122,24 @@ pub enum TestAssertion {
         expression: &'static str,
         why: Option<String>,
     },
+    /// For marking tests that cover unimplemented features. Counts as a failure.
+    NotImplemented {
+        reason: &'static str,
+    },
 }
 
 impl TestAssertion {
     pub fn is_failed(&self) -> bool {
-        matches!(self, TestAssertion::Failed { .. })
+        matches!(
+            self,
+            TestAssertion::Failed { .. } | TestAssertion::NotImplemented { .. }
+        )
     }
 }
 
 impl fmt::Display for TestAssertion {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use console::{style, Emoji};
+        use console::{Emoji, style};
         match *self {
             TestAssertion::Passed { ref description } => write!(
                 f,
@@ -99,6 +169,13 @@ impl fmt::Display for TestAssertion {
                 check = style(Emoji("✖", "x")).red(),
                 desc = style(description).red(),
                 exp = style(expression).red(),
+            ),
+            TestAssertion::NotImplemented { ref reason } => write!(
+                f,
+                "{check} {desc}: {reason}",
+                check = style(Emoji("✖", "x")).red(),
+                desc = style("not implemented").red(),
+                reason = style(reason).red(),
             ),
         }
     }

@@ -1,0 +1,18 @@
+[package]
+name = "test-compile"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+prost = { workspace = true, default-features = true }
+
+[dev-dependencies]
+static_assertions = { workspace = true }
+trybuild = { workspace = true }
+tonic = { workspace = true, default-features = true }
+tonic-prost = { workspace = true }
+
+[build-dependencies]
+tonic-prost-build = { workspace = true, default-features = true }
+
+[lints]
