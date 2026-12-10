@@ -131,6 +131,11 @@ pub struct Server<L = Identity> {
     http2_max_pending_accept_reset_streams: Option<usize>,
     http2_max_local_error_reset_streams: Option<usize>,
     http2_max_send_buf_size: Option<usize>,
+    http2_header_table_size: Option<u32>,
+    http2_max_concurrent_reset_streams: Option<usize>,
+    http2_reset_stream_duration: Option<Duration>,
+    http2_data_frame_budget: Option<usize>,
+    http2_max_empty_data_frames: Option<usize>,
     http2_max_header_list_size: Option<u32>,
     max_frame_size: Option<u32>,
     accept_http1: bool,
@@ -161,6 +166,11 @@ impl Default for Server<Identity> {
             http2_max_pending_accept_reset_streams: None,
             http2_max_local_error_reset_streams: None,
             http2_max_send_buf_size: None,
+            http2_header_table_size: None,
+            http2_max_concurrent_reset_streams: None,
+            http2_reset_stream_duration: None,
+            http2_data_frame_budget: None,
+            http2_max_empty_data_frames: None,
             http2_max_header_list_size: None,
             max_frame_size: None,
             accept_http1: false,
@@ -566,6 +576,68 @@ impl<L> Server<L> {
         }
     }
 
+    /// Sets the `SETTINGS_HEADER_TABLE_SIZE` option the server advertises: the largest HPACK
+    /// table, in octets, the client may use to encode header blocks sent to it.
+    ///
+    /// When unset, no value is advertised and the protocol's initial 4,096 octets apply.
+    #[must_use]
+    pub fn http2_header_table_size(self, size: impl Into<Option<u32>>) -> Self {
+        Server {
+            http2_header_table_size: size.into(),
+            ..self
+        }
+    }
+
+    /// Sets how many locally reset streams HTTP2 remembers, so it can ignore frames the client
+    /// sent before it saw the reset.
+    ///
+    /// Passing `None` keeps the default in `h2`. As of v0.4.21, it is twice the advertised
+    /// `SETTINGS_MAX_CONCURRENT_STREAMS`, at least 50, or 8,192 when none is advertised.
+    #[must_use]
+    pub fn http2_max_concurrent_reset_streams(self, max: impl Into<Option<usize>>) -> Self {
+        Server {
+            http2_max_concurrent_reset_streams: max.into(),
+            ..self
+        }
+    }
+
+    /// Sets how long HTTP2 remembers a locally reset stream.
+    ///
+    /// Passing `None` keeps the default in `h2`. As of v0.4.21, it is 5 seconds.
+    #[must_use]
+    pub fn http2_reset_stream_duration(self, duration: impl Into<Option<Duration>>) -> Self {
+        Server {
+            http2_reset_stream_duration: duration.into(),
+            ..self
+        }
+    }
+
+    /// Sets the connection's budget for the memory overhead of received small DATA frames.
+    ///
+    /// When it is exhausted, the connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
+    /// Passing `None` keeps the default in `h2`: half the connection window, at least 25,600
+    /// bytes.
+    #[must_use]
+    pub fn http2_data_frame_budget(self, budget: impl Into<Option<usize>>) -> Self {
+        Server {
+            http2_data_frame_budget: budget.into(),
+            ..self
+        }
+    }
+
+    /// Sets how many empty DATA frames without `END_STREAM`, beyond each stream's allowance of
+    /// one after nonempty DATA, the client may send over the connection's lifetime.
+    ///
+    /// When it is exceeded, the connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
+    /// Passing `None` keeps the default in `h2`, 100.
+    #[must_use]
+    pub fn http2_max_empty_data_frames(self, max: impl Into<Option<usize>>) -> Self {
+        Server {
+            http2_max_empty_data_frames: max.into(),
+            ..self
+        }
+    }
+
     /// Allow this server to accept http1 requests.
     ///
     /// Accepting http1 requests is only useful when developing `grpc-web`
@@ -734,6 +806,11 @@ impl<L> Server<L> {
             http2_max_pending_accept_reset_streams: self.http2_max_pending_accept_reset_streams,
             http2_max_local_error_reset_streams: self.http2_max_local_error_reset_streams,
             http2_max_send_buf_size: self.http2_max_send_buf_size,
+            http2_header_table_size: self.http2_header_table_size,
+            http2_max_concurrent_reset_streams: self.http2_max_concurrent_reset_streams,
+            http2_reset_stream_duration: self.http2_reset_stream_duration,
+            http2_data_frame_budget: self.http2_data_frame_budget,
+            http2_max_empty_data_frames: self.http2_max_empty_data_frames,
             http2_max_header_list_size: self.http2_max_header_list_size,
             max_frame_size: self.max_frame_size,
             accept_http1: self.accept_http1,
@@ -875,6 +952,11 @@ impl<L> Server<L> {
         let http2_max_pending_accept_reset_streams = self.http2_max_pending_accept_reset_streams;
         let http2_max_local_error_reset_streams = self.http2_max_local_error_reset_streams;
         let http2_max_send_buf_size = self.http2_max_send_buf_size;
+        let http2_header_table_size = self.http2_header_table_size;
+        let http2_max_concurrent_reset_streams = self.http2_max_concurrent_reset_streams;
+        let http2_reset_stream_duration = self.http2_reset_stream_duration;
+        let http2_data_frame_budget = self.http2_data_frame_budget;
+        let http2_max_empty_data_frames = self.http2_max_empty_data_frames;
         let max_connection_age = self.max_connection_age;
         let max_connection_age_grace = self.max_connection_age_grace;
 
@@ -923,6 +1005,26 @@ impl<L> Server<L> {
 
             if let Some(max) = http2_max_send_buf_size {
                 builder.http2().max_send_buf_size(max);
+            }
+
+            if let Some(size) = http2_header_table_size {
+                builder.http2().header_table_size(size);
+            }
+
+            if let Some(max) = http2_max_concurrent_reset_streams {
+                builder.http2().max_concurrent_reset_streams(max);
+            }
+
+            if let Some(duration) = http2_reset_stream_duration {
+                builder.http2().reset_stream_duration(duration);
+            }
+
+            if let Some(budget) = http2_data_frame_budget {
+                builder.http2().data_frame_budget(budget);
+            }
+
+            if let Some(max) = http2_max_empty_data_frames {
+                builder.http2().max_empty_data_frames(max);
             }
 
             // hyper only enforces its default HTTP/1 header read timeout (30s) when a timer is set.

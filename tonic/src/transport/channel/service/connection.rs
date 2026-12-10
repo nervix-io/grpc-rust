@@ -114,6 +114,14 @@ impl Connection {
             settings.max_pending_accept_reset_streams(val);
         }
 
+        if let Some(val) = endpoint.http2_data_frame_budget {
+            settings.data_frame_budget(val);
+        }
+
+        if let Some(val) = endpoint.http2_max_empty_data_frames {
+            settings.max_empty_data_frames(val);
+        }
+
         let stack = ServiceBuilder::new()
             .layer_fn(|s| {
                 let origin = endpoint.origin.as_ref().unwrap_or(endpoint.uri()).clone();
