@@ -174,3 +174,9 @@ uninlined_format_args = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
+
+[patch.crates-io]
+# The HTTP/2 options nervix-native passes through, from the nervix-io integration branches.
+h2 = { git = "https://github.com/nervix-io/h2.git", rev = "4c8ed4cc9bf514554fac95831c2e1f7683628c81" }
+hyper = { git = "https://github.com/nervix-io/hyper.git", rev = "961ed5ac5157371b00cc9925791b0a5cf4f833c3" }
+hyper-util = { git = "https://github.com/nervix-io/hyper-util.git", rev = "f9360849ca6519acd2592caabf7711d46eab210c" }

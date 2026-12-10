@@ -83,6 +83,8 @@ pub struct Endpoint {
     pub(crate) http2_reset_stream_duration: Option<Duration>,
     pub(crate) http2_max_local_error_reset_streams: Option<Option<usize>>,
     pub(crate) http2_max_pending_accept_reset_streams: Option<usize>,
+    pub(crate) http2_data_frame_budget: Option<usize>,
+    pub(crate) http2_max_empty_data_frames: Option<usize>,
     pub(crate) connect_timeout: Option<Duration>,
     pub(crate) http2_adaptive_window: Option<bool>,
     pub(crate) local_address: Option<IpAddr>,
@@ -140,6 +142,8 @@ impl Endpoint {
             http2_reset_stream_duration: None,
             http2_max_local_error_reset_streams: None,
             http2_max_pending_accept_reset_streams: None,
+            http2_data_frame_budget: None,
+            http2_max_empty_data_frames: None,
             connect_timeout: None,
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
@@ -178,6 +182,8 @@ impl Endpoint {
             http2_reset_stream_duration: None,
             http2_max_local_error_reset_streams: None,
             http2_max_pending_accept_reset_streams: None,
+            http2_data_frame_budget: None,
+            http2_max_empty_data_frames: None,
             connect_timeout: None,
             http2_adaptive_window: None,
             executor: SharedExec::tokio(),
@@ -641,6 +647,32 @@ impl Endpoint {
     pub fn max_frame_size(self, frame_size: impl Into<Option<u32>>) -> Self {
         Endpoint {
             max_frame_size: frame_size.into(),
+            ..self
+        }
+    }
+
+    /// Sets the connection's budget for the memory overhead of received small DATA frames.
+    ///
+    /// When it is exhausted, the connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
+    /// Passing `None` keeps the default in `h2`: half the connection window, at least 25,600
+    /// bytes.
+    #[must_use]
+    pub fn http2_data_frame_budget(self, budget: impl Into<Option<usize>>) -> Self {
+        Endpoint {
+            http2_data_frame_budget: budget.into(),
+            ..self
+        }
+    }
+
+    /// Sets how many empty DATA frames without `END_STREAM`, beyond each stream's allowance of
+    /// one after nonempty DATA, the server may send over the connection's lifetime.
+    ///
+    /// When it is exceeded, the connection is closed with `GOAWAY(ENHANCE_YOUR_CALM)`.
+    /// Passing `None` keeps the default in `h2`, 100.
+    #[must_use]
+    pub fn http2_max_empty_data_frames(self, max: impl Into<Option<usize>>) -> Self {
+        Endpoint {
+            http2_max_empty_data_frames: max.into(),
             ..self
         }
     }
