@@ -1,26 +1,25 @@
 [package]
 authors = [
-  "Lucio Franco <luciofranco14@gmail.com>",
+  "gRPC authors",
   "Rafael Lemos <flemos.rafael.dev@gmail.com>"
 ]
 categories = ["web-programming", "network-programming", "asynchronous"]
 description = """
 A collection of useful protobuf types that can be used with `tonic`.
 """
-edition = "2021"
-homepage = "https://github.com/hyperium/tonic"
+edition = "2024"
 keywords = ["rpc", "grpc", "protobuf"]
 license = "MIT"
 name = "tonic-types"
 readme = "README.md"
-repository = "https://github.com/hyperium/tonic"
-version = "0.13.1"
+repository = "https://github.com/grpc/grpc-rust"
+version = "0.14.10"
 rust-version = { workspace = true }
 
 [dependencies]
-prost = "0.13"
-prost-types = "0.13"
-tonic = { version = "0.13.0", path = "../tonic", default-features = false }
+prost = { workspace = true, default-features = true }
+prost-types = { workspace = true, default-features = true }
+tonic = { workspace = true }
 
 [lints]
 workspace = true

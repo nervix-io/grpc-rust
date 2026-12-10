@@ -42,7 +42,7 @@ $ touch proto/helloworld.proto
 Then you define RPC methods inside your service definition, specifying their request and response
 types. gRPC lets you define four kinds of service methods, all of which are supported by Tonic. For this tutorial we will only use a simple RPC, if you would like to see a Tonic example which uses all four kinds please read the [routeguide tutorial].
 
-[routeguide tutorial]: https://github.com/hyperium/tonic/blob/master/examples/routeguide-tutorial.md
+[routeguide tutorial]: https://github.com/grpc/grpc-rust/blob/master/examples/routeguide-tutorial.md
 
 First we define our package name, which is what Tonic looks for when including your protos in the client and server applications. Lets give this one a name of `helloworld`.
 
@@ -113,11 +113,12 @@ path = "src/client.rs"
 
 [dependencies]
 tonic = "*"
-prost = "0.13"
+prost = "0.14"
+tonic-prost = "*"
 tokio = { version = "1.0", features = ["macros", "rt-multi-thread"] }
 
 [build-dependencies]
-tonic-build = "*"
+tonic-prost-build = "*"
 ```
 
 We include `tonic-build` as a useful way to incorporate the generation of our client and server gRPC code into the build process of our application. We will setup this build process now:
@@ -128,14 +129,14 @@ At the root of your project (not /src), create a `build.rs` file and add the fol
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tonic_build::compile_protos("proto/helloworld.proto")?;
+    tonic_prost_build::compile_protos("proto/helloworld.proto")?;
     Ok(())
 }
 ```
 
 This tells `tonic-build` to compile your protobufs when you build your Rust project. While you can configure this build process in a number of ways, we will not get into the details in this introductory tutorial. Please see the [tonic-build] documentation for details on configuration.
 
-[tonic-build]: https://github.com/hyperium/tonic/blob/master/tonic-build/README.md
+[tonic-build]: https://github.com/grpc/grpc-rust/blob/master/tonic-build/README.md
 
 ## Writing our Server
 
@@ -239,7 +240,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 You should now be able to run your HelloWorld gRPC server using the command `cargo run --bin helloworld-server`. This uses the [[bin]] we defined earlier in our `Cargo.toml` to run specifically the server. 
 
-If you have a gRPC GUI client such as [Bloom RPC] you should be able to send requests to the server and get back greetings!
+If you have a gRPC GUI client such as [Postman] you should be able to send requests to the server and get back greetings!
 
 Or if you use [grpcurl] then you can simply try send requests like this:
 ```
@@ -252,7 +253,7 @@ And receiving responses like this:
 }
 ```
 
-[bloom rpc]: https://github.com/uw-labs/bloomrpc
+[postman]: https://www.postman.com/
 [grpcurl]: https://github.com/fullstorydev/grpcurl
 
 ## Writing our Client

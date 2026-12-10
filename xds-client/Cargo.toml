@@ -1,0 +1,66 @@
+[package]
+name = "xds-client"
+description = "An xDS client implementation in Rust"
+version = "0.1.0-alpha.6"
+edition = "2024"
+repository = "https://github.com/grpc/grpc-rust"
+license = "MIT"
+rust-version = { workspace = true }
+publish = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "macros"] }
+rand = { workspace = true, features = ["thread_rng"] }
+
+# Optional dependencies for tonic transport
+tonic = { version = "0.14.6", default-features = false, optional = true }
+tokio-stream = { workspace = true, optional = true }
+http = { workspace = true, default-features = true, optional = true }
+
+# Optional dependencies for prost codec
+envoy-types = { workspace = true, optional = true }
+prost = { workspace = true, default-features = true, optional = true }
+
+[features]
+default = ["transport-tonic", "codegen-prost"]
+transport-tonic = [
+    "rt-tokio",
+    "dep:tonic",
+    "tonic/channel",
+    "tonic/codegen",
+    "dep:tokio-stream",
+    "dep:http",
+]
+_tonic-tls-any = ["transport-tonic"]
+tonic-tls-ring = ["_tonic-tls-any", "tonic/tls-ring"]
+tonic-tls-aws-lc = ["_tonic-tls-any", "tonic/tls-aws-lc"]
+rt-tokio = ["tokio/rt", "tokio/time"]
+codegen-prost = ["dep:envoy-types", "dep:prost"]
+test-util = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "test-util"] }
+tonic = { version = "0.14.6" }
+async-stream = { workspace = true }
+envoy-types = { workspace = true }
+prost = { workspace = true, default-features = true }
+xds-test-util = { workspace = true }
+
+[[example]]
+name = "basic"
+path = "examples/basic.rs"
+required-features = ["tonic-tls-ring"]
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = [
+    # major released
+    "bytes::*",
+    # Re-exported in the public API behind the transport-tonic / codegen-prost features.
+    "tonic::*",
+    "prost::*",
+]

@@ -1,3 +1,27 @@
+/*
+ *
+ * Copyright 2025 gRPC authors.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
+
 use std::{
     net::{SocketAddr, TcpListener as StdTcpListener},
     pin::Pin,
@@ -7,7 +31,7 @@ use std::{
 
 use socket2::TcpKeepalive;
 use tokio::net::{TcpListener, TcpStream};
-use tokio_stream::{wrappers::TcpListenerStream, Stream};
+use tokio_stream::{Stream, wrappers::TcpListenerStream};
 use tracing::warn;
 
 /// Binds a socket address for a [Router](super::Router)
@@ -19,6 +43,9 @@ pub struct TcpIncoming {
     inner: TcpListenerStream,
     nodelay: Option<bool>,
     keepalive: Option<TcpKeepalive>,
+    keepalive_time: Option<Duration>,
+    keepalive_interval: Option<Duration>,
+    keepalive_retries: Option<u32>,
 }
 
 impl TcpIncoming {
@@ -66,9 +93,42 @@ impl TcpIncoming {
     }
 
     /// Sets the `TCP_KEEPALIVE` option on the accepted connection.
-    pub fn with_keepalive(self, keepalive: Option<Duration>) -> Self {
-        let keepalive = keepalive.map(|t| TcpKeepalive::new().with_time(t));
-        Self { keepalive, ..self }
+    pub fn with_keepalive(self, keepalive_time: Option<Duration>) -> Self {
+        Self {
+            keepalive_time,
+            keepalive: make_keepalive(
+                keepalive_time,
+                self.keepalive_interval,
+                self.keepalive_retries,
+            ),
+            ..self
+        }
+    }
+
+    /// Sets the `TCP_KEEPINTVL` option on the accepted connection.
+    pub fn with_keepalive_interval(self, keepalive_interval: Option<Duration>) -> Self {
+        Self {
+            keepalive_interval,
+            keepalive: make_keepalive(
+                self.keepalive_time,
+                keepalive_interval,
+                self.keepalive_retries,
+            ),
+            ..self
+        }
+    }
+
+    /// Sets the `TCP_KEEPCNT` option on the accepted connection.
+    pub fn with_keepalive_retries(self, keepalive_retries: Option<u32>) -> Self {
+        Self {
+            keepalive_retries,
+            keepalive: make_keepalive(
+                self.keepalive_time,
+                self.keepalive_interval,
+                keepalive_retries,
+            ),
+            ..self
+        }
     }
 
     /// Returns the local address that this tcp incoming is bound to.
@@ -83,6 +143,9 @@ impl From<TcpListener> for TcpIncoming {
             inner: TcpListenerStream::new(listener),
             nodelay: None,
             keepalive: None,
+            keepalive_time: None,
+            keepalive_interval: None,
+            keepalive_retries: None,
         }
     }
 }
@@ -107,10 +170,10 @@ fn set_accepted_socket_options(
     nodelay: Option<bool>,
     keepalive: &Option<TcpKeepalive>,
 ) {
-    if let Some(nodelay) = nodelay {
-        if let Err(e) = stream.set_nodelay(nodelay) {
-            warn!("error trying to set TCP_NODELAY: {e}");
-        }
+    if let Some(nodelay) = nodelay
+        && let Err(e) = stream.set_nodelay(nodelay)
+    {
+        warn!("error trying to set TCP_NODELAY: {e}");
     }
 
     if let Some(keepalive) = keepalive {
@@ -119,6 +182,70 @@ fn set_accepted_socket_options(
             warn!("error trying to set TCP_KEEPALIVE: {e}");
         }
     }
+}
+
+fn make_keepalive(
+    keepalive_time: Option<Duration>,
+    keepalive_interval: Option<Duration>,
+    keepalive_retries: Option<u32>,
+) -> Option<TcpKeepalive> {
+    let mut dirty = false;
+    let mut keepalive = TcpKeepalive::new();
+    if let Some(t) = keepalive_time {
+        keepalive = keepalive.with_time(t);
+        dirty = true;
+    }
+
+    #[cfg(
+        // See https://docs.rs/socket2/0.5.8/src/socket2/lib.rs.html#511-525
+        any(
+            target_os = "android",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "fuchsia",
+            target_os = "illumos",
+            target_os = "ios",
+            target_os = "visionos",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "netbsd",
+            target_os = "tvos",
+            target_os = "watchos",
+            target_os = "windows",
+        )
+    )]
+    if let Some(t) = keepalive_interval {
+        keepalive = keepalive.with_interval(t);
+        dirty = true;
+    }
+
+    #[cfg(
+        // See https://docs.rs/socket2/0.5.8/src/socket2/lib.rs.html#557-570
+        any(
+            target_os = "android",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "fuchsia",
+            target_os = "illumos",
+            target_os = "ios",
+            target_os = "visionos",
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "netbsd",
+            target_os = "tvos",
+            target_os = "watchos",
+        )
+    )]
+    if let Some(r) = keepalive_retries {
+        keepalive = keepalive.with_retries(r);
+        dirty = true;
+    }
+
+    // avoid clippy errors for targets that do not use these fields.
+    let _ = keepalive_retries;
+    let _ = keepalive_interval;
+
+    dirty.then_some(keepalive)
 }
 
 #[cfg(test)]

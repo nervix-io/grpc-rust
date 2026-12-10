@@ -1,0 +1,45 @@
+[package]
+name = "grpc-xds"
+version = "0.1.0-alpha.1"
+authors = ["gRPC authors"]
+license = "MIT"
+homepage = "https://grpc.io"
+repository = "https://github.com/grpc/grpc-rust"
+description = """
+xDS routing and load balancing for the Rust gRPC implementation.
+"""
+edition = "2024"
+rust-version.workspace = true
+# Not published yet: the build.rs codegen requires protoc (and a C++ build of
+# `protoc-gen-grpc-rust`), which doesn't fit docs.rs / crates.io publishing.
+publish = false
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = []
+
+[dependencies]
+protobuf = { workspace = true }
+protobuf-well-known-types = { workspace = true }
+bytes = { workspace = true, default-features = true }
+grpc = { workspace = true, features = ["__internal", "__unstable"] }
+grpc-rustls = { workspace = true }
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true, default-features = true }
+xds-client = { workspace = true, features = ["codegen-prost"] }
+regex = { workspace = true, default-features = true }
+rand = { workspace = true, features = ["thread_rng"] }
+
+[dev-dependencies]
+grpc = { workspace = true, features = ["__internal-test-utils"] }
+grpc-tokio = { workspace = true, default-features = true }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+xds-client = { workspace = true, features = ["test-util"] }
+xds-test-util = { workspace = true }
+
+[build-dependencies]
+protobuf-codegen = { workspace = true }
+protobuf-well-known-types = { workspace = true }
+protoc-gen-grpc-rust = { workspace = true }
+
+[lints]

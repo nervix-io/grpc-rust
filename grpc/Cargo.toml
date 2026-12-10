@@ -1,11 +1,77 @@
 [package]
 name = "grpc"
-version = "0.9.0-alpha.1"
-edition = "2021"
-authors = ["gRPC Authors"]
-license = "Apache-2.0"
+version = "0.10.0"
+authors = ["gRPC authors"]
+license = "MIT"
+homepage = "https://grpc.io"
+repository = "https://github.com/grpc/grpc-rust"
+description = """
+The official Rust implementation of gRPC: a high performance, open source, universal RPC framework.
+"""
+readme = "README.md"
+keywords = ["rpc", "grpc", "async", "protobuf", "proto"]
+categories = ["web-programming", "network-programming", "asynchronous"]
+rust-version = { workspace = true }
+edition = "2024"
+
+[lints.clippy]
+elidable_lifetime_names = "deny"
+semicolon_if_nothing_returned = "deny"
+unnecessary_semicolon = "deny"
+disallowed_methods = "deny"
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = [
+    "async_trait::async_trait",
+    "bytes::*",
+    "tonic::*",
+    "tokio::sync::oneshot::*",
+]
+
+[features]
+__unstable = []
+__internal = []
+__internal-test-utils = ["tokio/net", "tokio/rt", "tokio/time"]
+gzip = ["dep:flate2"]
 
 [dependencies]
-url = "2.5.0"
-tokio = { version = "1.37.0", features = ["sync"] }
-tonic = { version = "0.13.0", path = "../tonic", default-features = false, features = ["codegen"] }
+arc-swap = { workspace = true }
+base64 = { workspace = true, default-features = true }
+bytes = { workspace = true, default-features = true }
+flate2 = { workspace = true, features = ["zlib-rs"], optional = true }
+http = { workspace = true, default-features = true }
+httparse = { workspace = true }
+http-body = { workspace = true }
+hyper = { workspace = true, features = ["client", "server", "http2"] }
+hyper-util = { workspace = true, features = ["client-proxy"] }
+itoa = { workspace = true }
+parking_lot = { workspace = true }
+percent-encoding = { workspace = true, default-features = true }
+pin-project-lite = { workspace = true }
+rand = { workspace = true, features = ["thread_rng"] }
+serde = { workspace = true, default-features = true, features = ["derive"] }
+serde_json = { workspace = true, default-features = true }
+tokio = { workspace = true, features = ["sync", "macros"] }
+tokio-stream = { workspace = true }
+tonic = { workspace = true, features = ["codegen", "h2"] }
+trait-variant = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+h2 = { workspace = true }
+tokio = { workspace = true, features = ["net", "rt", "test-util", "time"] }
+async-stream = { workspace = true }
+criterion = { workspace = true, default-features = true }
+http-body-util = { workspace = true }
+prost = { workspace = true, default-features = true }
+tempfile = { workspace = true, default-features = true }
+tonic = { workspace = true, features = ["server", "router"] }
+tonic-prost = { workspace = true }
+
+[[bench]]
+name = "metadata"
+harness = false
+
+[[bench]]
+name = "call_options"
+harness = false

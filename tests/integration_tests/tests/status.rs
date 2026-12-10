@@ -1,3 +1,31 @@
+/*
+ *
+ * Copyright 2025 gRPC authors.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to
+ * deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+ * sell copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
+
+use std::error::Error;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
 use bytes::Bytes;
 use http::Uri;
 use hyper_util::rt::TokioIo;
@@ -7,9 +35,6 @@ use integration_tests::pb::{
     OutputStream,
 };
 use integration_tests::BoxFuture;
-use std::error::Error;
-use std::task::{Context, Poll};
-use std::time::Duration;
 use tokio::{net::TcpListener, sync::oneshot};
 use tonic::body::Body;
 use tonic::metadata::{MetadataMap, MetadataValue};
@@ -350,4 +375,161 @@ async fn message_and_then_status_from_server_stream() {
     assert_eq!(stream.message().await.unwrap(), Some(OutputStream {}));
     assert_eq!(stream.message().await.unwrap_err().message(), "foo");
     assert_eq!(stream.message().await.unwrap(), None);
+}
+
+// ---------------------------------------------------------------------------
+// An HTTP 200 response terminated by RST_STREAM(NO_ERROR) with no grpc-status
+// trailer must surface as Internal, not be treated as a clean end-of-stream.
+//
+// This simulates a proxy or load-balancer that issues RST_STREAM(NO_ERROR) —
+// e.g. an Envoy timeout — without ever sending a grpc-status trailer.  hyper
+// surfaces the reset as a body error, which tonic maps to Internal.
+//
+// We use the `h2` crate directly to drive a raw HTTP/2 server that:
+//   1. Completes the HTTP/2 handshake
+//   2. Sends HTTP 200 + `content-type: application/grpc` response headers
+//   3. Sends RST_STREAM with reason NO_ERROR (no data, no trailers)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn rst_stream_no_error_is_internal_error() {
+    integration_tests::trace_init();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    // Oneshot channel: client signals the server once `stream_call().await`
+    // has returned, i.e. the response HEADERS have been received and the
+    // client is about to enter the body-reading loop.  The server delays
+    // `send_reset` until it receives this signal so that:
+    //
+    //   1. RST_STREAM is queued only AFTER the HEADERS frame has already
+    //      been flushed over the wire (h2's `send_reset` calls `clear_queue`
+    //      which would otherwise discard any still-pending DATA frames, but
+    //      here there are none — only the already-flushed HEADERS matter).
+    //
+    //   2. The client is inside `Incoming::poll_data` (or about to enter it)
+    //      when RST_STREAM arrives, so the reset is observed while reading
+    //      the body.  hyper reports it as a body error
+    //      (`Reset(_, NO_ERROR, Remote)`), which tonic maps to
+    //      `Code::Internal`.
+
+    let (headers_acked_tx, headers_acked_rx) = tokio::sync::oneshot::channel::<()>();
+
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut conn = h2::server::handshake(socket).await.unwrap();
+
+        // Accept the single gRPC request and send HTTP 200 + grpc headers.
+        let mut send_stream = if let Some(Ok((_request, mut respond))) = conn.accept().await {
+            let response = http::Response::builder()
+                .status(http::StatusCode::OK)
+                .header("content-type", "application/grpc")
+                .body(())
+                .unwrap();
+            respond.send_response(response, false).unwrap()
+        } else {
+            return;
+        };
+
+        // Wait until the client confirms it received the HEADERS, then send
+        // RST_STREAM(NO_ERROR) with no grpc-status trailer.
+        tokio::spawn(async move {
+            headers_acked_rx.await.ok();
+            send_stream.send_reset(h2::Reason::NO_ERROR);
+        });
+
+        // Drive the connection until it closes, flushing HEADERS and (later) RST_STREAM.
+        while conn.accept().await.is_some() {}
+    });
+
+    let mut client = test_stream_client::TestStreamClient::connect(format!("http://{addr}"))
+        .await
+        .unwrap();
+
+    // Wait for response HEADERS (stream_call completes the HTTP/2 header phase).
+    // Then immediately tell the server we are about to read the body.
+    let response = client.stream_call(InputStream {}).await.unwrap();
+    headers_acked_tx.send(()).ok();
+    let mut stream = response.into_inner();
+
+    // The stream must surface as an Internal error — NOT silently return None.
+    let err = stream.message().await.unwrap_err();
+    assert_eq!(
+        err.code(),
+        tonic::Code::Internal,
+        "expected Internal for RST_STREAM(NO_ERROR) without grpc-status trailer, got: {:?}",
+        err
+    );
+}
+
+// ---------------------------------------------------------------------------
+// An HTTP 200 response that ends normally (END_STREAM) with trailers that do
+// not include grpc-status must surface as Unknown.
+//
+// Per the gRPC-over-HTTP/2 protocol, grpc-status MUST be present in the
+// trailers even when the HTTP status is 200; `infer_grpc_status` maps a missing
+// status to Unknown.
+//
+// We use the `h2` crate directly to drive a raw HTTP/2 server that:
+//   1. Completes the HTTP/2 handshake
+//   2. Sends HTTP 200 + `content-type: application/grpc` response headers
+//   3. Sends trailers (END_STREAM) that contain no grpc-status
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn missing_grpc_status_trailer_is_unknown_error() {
+    integration_tests::trace_init();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut conn = h2::server::handshake(socket).await.unwrap();
+
+        // Accept the single gRPC request, send HTTP 200 + grpc headers, then
+        // end the stream with trailers that lack grpc-status.
+        if let Some(Ok((_request, mut respond))) = conn.accept().await {
+            let response = http::Response::builder()
+                .status(http::StatusCode::OK)
+                .header("content-type", "application/grpc")
+                .body(())
+                .unwrap();
+            let mut send_stream = respond.send_response(response, false).unwrap();
+
+            let mut trailers = http::HeaderMap::new();
+            trailers.insert("x-not-grpc-status", "foo".parse().unwrap());
+            send_stream.send_trailers(trailers).unwrap();
+        } else {
+            return;
+        }
+
+        // Drive the connection until it closes, flushing HEADERS and trailers.
+        while conn.accept().await.is_some() {}
+    });
+
+    let mut client = test_stream_client::TestStreamClient::connect(format!("http://{addr}"))
+        .await
+        .unwrap();
+
+    let mut stream = client
+        .stream_call(InputStream {})
+        .await
+        .unwrap()
+        .into_inner();
+
+    // The stream must surface as an Unknown error — NOT silently return None.
+    let err = stream.message().await.unwrap_err();
+    assert_eq!(
+        err.code(),
+        tonic::Code::Unknown,
+        "expected Unknown for HTTP 200 trailers without grpc-status, got: {:?}",
+        err
+    );
+    assert!(
+        err.message().contains("missing grpc-status trailer"),
+        "unexpected error message: {}",
+        err.message()
+    );
 }

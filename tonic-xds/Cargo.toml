@@ -1,0 +1,127 @@
+[package]
+name = "tonic-xds"
+version = "0.1.0-alpha.6"
+edition = "2024"
+rust-version.workspace = true
+repository = "https://github.com/grpc/grpc-rust"
+authors = [
+    "Ankur Mittal <ankurmit2006@gmail.com>",
+    "Jeff Jiang <guokeno0@gmail.com>",
+    "gRPC authors",
+    "Yutao Ma <ytma98@gmail.com>"
+]
+categories = ["web-programming", "network-programming", "asynchronous"]
+description = """
+xDS routing and load balancing implementation for Tonic and Tower services
+"""
+keywords = ["grpc", "xds"]
+license = "MIT"
+publish = true
+exclude = ["proto/test/*"]
+
+[dependencies]
+tonic = "0.14.6"
+http = { workspace = true, default-features = true }
+http-body = { workspace = true }
+hyper-util = { workspace = true, features = ["client-legacy", "tokio"] }
+pin-project-lite = { workspace = true }
+tower = { workspace = true, features = ["discover", "retry"] }
+arc-swap = { workspace = true }
+dashmap = { workspace = true }
+thiserror = { workspace = true, default-features = true }
+url = { workspace = true, default-features = true }
+futures-core = { workspace = true, default-features = true }
+futures-util = { workspace = true, default-features = true }
+bytes = { workspace = true, default-features = true }
+xds-client = { workspace = true, default-features = true }
+serde = { workspace = true, default-features = true, features = ["derive"] }
+serde_json = { workspace = true, default-features = true }
+envoy-types = { workspace = true }
+prost = { workspace = true, default-features = true }
+regex = { workspace = true, default-features = true }
+tokio = { workspace = true, features = ["sync", "time"] }
+# Used for weighted cluster selection and fractional route matching — does not need
+# cryptographic security, only statistical uniformity for traffic distribution.
+fastrand = { workspace = true, default-features = true }
+# gRFC A42 ring-hash: XXH64 (seed 0) for the request hash and ring construction.
+xxhash-rust = { workspace = true, features = ["xxh64"] }
+indexmap = { workspace = true, default-features = true }
+tracing = { workspace = true, default-features = true }
+tokio-stream = { workspace = true, default-features = true, features = ["sync"] }
+tokio-util = { workspace = true }
+backoff = { workspace = true }
+shared_http_body = { workspace = true }
+tonic-prost = { version = "0.14.6", optional = true }
+rustls = { workspace = true, features = ["std", "tls12"], optional = true }
+rustls-pemfile = { workspace = true, default-features = true, optional = true }
+x509-parser = { workspace = true, optional = true }
+opentelemetry = { workspace = true, features = ["metrics"], optional = true }
+xds-client-opentelemetry = { workspace = true, optional = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+xds-client = { workspace = true, default-features = true, features = ["test-util"] }
+xds-test-util = { workspace = true, features = ["tls-ring"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "test-util"] }
+tonic = { version = "0.14.6", features = [ "server", "channel", "tls-ring" ] }
+tonic-prost = "0.14.6"
+tonic-prost-build = "0.14.6"
+async-stream = { workspace = true }
+tempfile = { workspace = true, default-features = true }
+rcgen = { workspace = true, default-features = true }
+google-cloud-auth = { workspace = true }
+
+[features]
+testutil = ["dep:tonic-prost"]
+
+# Bundled OpenTelemetry metrics recorder for the gRFC A78 xDS client metrics.
+# The recorder lives in the companion `xds-client-opentelemetry` crate so its
+# OpenTelemetry version is decoupled from the core crates.
+otel = ["dep:opentelemetry", "dep:xds-client-opentelemetry"]
+
+# TLS crypto backend — pick exactly one.
+_tls-any = ["dep:rustls", "dep:rustls-pemfile", "dep:x509-parser"]
+tls-ring = ["_tls-any", "tonic/tls-ring", "tonic/tls-native-roots", "xds-client/tonic-tls-ring"]
+tls-aws-lc = ["_tls-any", "tonic/tls-aws-lc", "tonic/tls-native-roots", "xds-client/tonic-tls-aws-lc"]
+
+[[example]]
+name = "channel"
+required-features = ["testutil"]
+
+[[example]]
+name = "channel_with_google_default"
+required-features = ["testutil", "tls-ring"]
+
+[[example]]
+name = "greeter_server"
+required-features = ["testutil"]
+
+[[example]]
+name = "xds_server"
+
+[package.metadata.cargo_check_external_types]
+allowed_external_types = [
+    "tonic::*",
+    "xds_client::*",
+
+    # major released
+    "bytes::*",
+    "http::*",
+    "http_body::*",
+
+    # not major released
+    "prost::*",
+    "opentelemetry::*",
+    "rustls::verify::ServerCertVerifier",
+    "shared_http_body::shared_body::SharedBody",
+
+    "tower_service::Service",
+    "tower::BoxError",
+    "tower::load::Load",
+    "url::parser::ParseError",
+    "serde_core::de::Deserialize",
+    "serde_core::ser::Serialize",
+    "serde_json::error::Error",
+]
