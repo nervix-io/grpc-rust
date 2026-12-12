@@ -784,10 +784,8 @@ impl fmt::Display for Status {
         }
         // We intentionally omit `self.details` since it's binary data, not fit for human eyes.
         // Additionally, `self.metadata` contains low-level details that only belong in the `Debug`
-        // impl.
-        if let Some(source) = self.source() {
-            write!(f, ", source: {source:?}")?;
-        }
+        // impl. The source stays out too: `Error::source` hands it to whoever renders the chain,
+        // and a context that also writes its source prints that cause twice.
         Ok(())
     }
 }
@@ -985,6 +983,26 @@ mod tests {
 
         assert_eq!(found.code(), Code::Unknown);
         assert_eq!(found.message(), "peek-a-boo".to_string());
+    }
+
+    #[test]
+    fn display_leaves_the_source_to_the_error_chain() {
+        let mut status = Status::new(Code::Internal, "frame rejected");
+        status.set_source(Arc::new(Nested(Box::new(Status::new(
+            Code::OutOfRange,
+            "weeaboo",
+        )))));
+
+        assert_eq!(
+            status.to_string(),
+            "code: 'Internal error', message: \"frame rejected\""
+        );
+        assert_eq!(
+            status.source().map(ToString::to_string).as_deref(),
+            Some(
+                "nested error: code: 'Operation was attempted past the valid range', message: \"weeaboo\""
+            )
+        );
     }
 
     #[test]
